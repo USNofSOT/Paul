@@ -8,7 +8,7 @@ from src.config.main_server import (
     BC_SOLSTICE,
     BC_LUSTY,
     BC_NIGHTINGALE,
-    BC_PHANTOM,
+    BC_PONDIE,
     BC_SERENITY,
     BC_GENESIS,
     BC_TITAN,
@@ -32,7 +32,7 @@ ROLE_ID_VENOM = 1237838106711822457
 ROLE_ID_SHORES_OF_PLENTY = 1161861443004678315
 ROLE_ID_TITAN = 1247405133130764329
 ROLE_ID_GLETSJER = 1084451910578339880
-ROLE_ID_PHANTOM = 1274251672876617792
+ROLE_ID_PONDIE = 1274251672876617792
 
 ROLE_ID_WILDS = 933919084616228874
 ROLE_ID_ADUN = 1242143582463332402
@@ -129,17 +129,17 @@ USS_GLETSJER = Ship(
     max_size=30
 )
 
-USS_PHANTOM = Ship(
-    name="USS Phantom",
-    boat_command_channel_id=BC_PHANTOM,
-    role_id=ROLE_ID_PHANTOM,
-    emoji="<:Phantom:1375148736472158228>",
+USS_PONDIE = Ship(
+    name="USS Pondie",
+    boat_command_channel_id=BC_PONDIE,
+    role_id=ROLE_ID_PONDIE,
+    emoji="<:USS_Pondie:1579811101061943296>",
     max_size=24
 )
 
 SHORES_OF_PLENTY_FLEET = Fleet(
     name="Shores of Plenty Fleet",
-    ships=(USS_TITAN, USS_GLETSJER, USS_PHANTOM),
+    ships=(USS_TITAN, USS_GLETSJER, USS_PONDIE),
     role_id=1161861443004678315,
     flagship=None,
     emoji="<:ShoresOfPlenty:1270890631979597864>",
