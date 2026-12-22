@@ -133,7 +133,7 @@ USS_PONDIE = Ship(
     name="USS Pondie",
     boat_command_channel_id=BC_PONDIE,
     role_id=ROLE_ID_PONDIE,
-    emoji="<:USS_Pondie:1579811101061943296>",
+    emoji="<:USSPondie:1582037500774326425>",
     max_size=24
 )
 
