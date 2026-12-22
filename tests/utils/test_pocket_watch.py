@@ -10,6 +10,7 @@ from src.utils.pocket_watch import (
     analyze_pocket_watch_activity,
     parse_timezone_label,
 )
+from src.utils.timezone_utils import TIMEZONES
 
 
 def make_voyage(timestamp: datetime) -> SimpleNamespace:
@@ -17,6 +18,26 @@ def make_voyage(timestamp: datetime) -> SimpleNamespace:
 
 
 class TestPocketWatch(unittest.TestCase):
+    def test_catalog_offsets_match_pocket_watch(self):
+        for zone in TIMEZONES:
+            with self.subTest(value=zone.value):
+                tz, label = parse_timezone_label(zone.value)
+                self.assertEqual(label, zone.value)
+                self.assertEqual(tz.utcoffset(None).total_seconds(), zone.minutes * 60)
+
+    def test_legacy_and_fractional_offsets_cross_midnight(self):
+        timestamp = datetime(2026, 1, 1, 14, tzinfo=UTC)
+        for value, expected in (
+            ("UTC+11:00 (VLAT)", "02 01:00"),
+            ("UTC±00:00 (UTC)", "01 14:00"),
+            ("UTC+12:45 (CHAST)", "02 02:45"),
+            ("UTC-03:30 (NST)", "01 10:30"),
+        ):
+            with self.subTest(value=value):
+                tz, _ = parse_timezone_label(value)
+                local = timestamp.astimezone(tz)
+                self.assertEqual(local.strftime("%d %H:%M"), expected)
+
     def test_build_weekly_tick_positions_limits_dense_labels(self):
         # Act & Assert
         self.assertEqual(_build_weekly_tick_positions(0), [])
