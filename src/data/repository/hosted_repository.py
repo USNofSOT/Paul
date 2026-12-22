@@ -20,22 +20,17 @@ def _retrieve_ship_history(ship_name: str) -> list[type[Hosted]]:
     """Internal cached helper for ship history."""
     try:
         with Session() as session:
-            # Try to find info for main ship,
-            # if not found, try to find info for auxiliary ship
-            ship = (
+            # Include voyages where the ship sailed as either the main or
+            # auxiliary ship. A ship can have records in both roles.
+            return (
                 session.query(Hosted)
                 .filter(
-                    Hosted.ship_name == ship_name, Hosted.auxiliary_ship_name.is_(None)
+                    (Hosted.ship_name == ship_name)
+                    | (Hosted.auxiliary_ship_name == ship_name)
                 )
+                .order_by(Hosted.log_time.asc(), Hosted.log_id.asc())
                 .all()
             )
-            if not ship:
-                ship = (
-                    session.query(Hosted)
-                    .filter(Hosted.auxiliary_ship_name == ship_name)
-                    .all()
-                )
-            return ship
     except Exception as e:
         log.error("Error retrieving ship history for %s: %s", ship_name, e)
         raise

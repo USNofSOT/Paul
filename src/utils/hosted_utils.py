@@ -80,10 +80,20 @@ class ShipHistory:
         self.history = ship_history
 
         self.ship_name = ship_name
-        self.is_auxiliary = ship_history_sample.auxiliary_ship_name is not None
-        self.auxiliary_to = ship_history_sample.ship_name if self.is_auxiliary else None
+        self.is_auxiliary = all(
+            entry.ship_name != ship_name for entry in ship_history
+        )
+        self.auxiliary_to = (
+            ship_history_sample.ship_name if self.is_auxiliary else None
+        )
         self.total_voyages = len(ship_history)
-        self.voyage_count = max(entry.ship_voyage_count for entry in ship_history)
+        main_ship_entries = [
+            entry for entry in ship_history if entry.ship_name == ship_name
+        ]
+        self.voyage_count = max(
+            (entry.ship_voyage_count for entry in main_ship_entries),
+            default=max(entry.ship_voyage_count for entry in ship_history),
+        )
         self.total_fishes_caught = sum([entry.fish_count for entry in ship_history])
         self.total_gold_earned = sum([entry.gold_count for entry in ship_history])
         self.total_doubloons_earned = sum([entry.doubloon_count for entry in ship_history])
