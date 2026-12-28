@@ -2,7 +2,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Row, delete, desc, update
+from sqlalchemy import Row, delete, desc, or_, update
 from sqlalchemy.sql.functions import coalesce, count
 
 from data import VoyageType
@@ -20,22 +20,19 @@ def _retrieve_ship_history(ship_name: str) -> list[type[Hosted]]:
     """Internal cached helper for ship history."""
     try:
         with Session() as session:
-            # Try to find info for main ship,
-            # if not found, try to find info for auxiliary ship
-            ship = (
+            # Include voyages where the ship was the auxiliary ship, plus voyages
+            # where it was the main ship and no auxiliary ship was recorded.
+            return (
                 session.query(Hosted)
                 .filter(
-                    Hosted.ship_name == ship_name, Hosted.auxiliary_ship_name.is_(None)
+                    or_(
+                        Hosted.auxiliary_ship_name == ship_name,
+                        (Hosted.ship_name == ship_name)
+                        & Hosted.auxiliary_ship_name.is_(None),
+                    )
                 )
                 .all()
             )
-            if not ship:
-                ship = (
-                    session.query(Hosted)
-                    .filter(Hosted.auxiliary_ship_name == ship_name)
-                    .all()
-                )
-            return ship
     except Exception as e:
         log.error("Error retrieving ship history for %s: %s", ship_name, e)
         raise
