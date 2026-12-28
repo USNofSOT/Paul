@@ -69,6 +69,21 @@ class CoinRepository(BaseRepository):
             self.session.rollback()
             raise e
 
+    def remove_coin_by_id(self, coin_id: int, target_id: int) -> bool:
+        """Delete only if the sailor still holds this coin at confirmation time."""
+        try:
+            removed = (
+                self.session.query(Coins)
+                .filter_by(coin_id=coin_id, target_id=target_id)
+                .delete(synchronize_session=False)
+            )
+            self.session.commit()
+            return removed == 1
+        except Exception:
+            self.session.rollback()
+            log.exception("Failed to remove coin %s from sailor %s", coin_id, target_id)
+            raise
+
     def find_coin_by_target_and_moderator_and_type(
         self, target_id: int, moderator_id: int, coin_type: str
     ) -> Coins or None:
