@@ -83,11 +83,17 @@ class CoinSelectionView(RemoveAnyCoinView):
     PAGE_SIZE = 25
 
     def __init__(
-        self, original: discord.Interaction, target: discord.Member, coins: list[Coins]
+        self,
+        original: discord.Interaction,
+        target: discord.Member,
+        coins: list[Coins],
+        page: int = 0,
     ):
         super().__init__(original, target)
         self.coins = coins
-        self.page = 0
+        self.page = page
+        name = discord.utils.escape_markdown(target.display_name)
+        self.prompt = f"Choose a coin to remove from {name}."
         self.pages = (len(coins) + self.PAGE_SIZE - 1) // self.PAGE_SIZE
         if self.pages == 1:
             self.remove_item(self.previous_page)
@@ -145,28 +151,28 @@ class CoinSelectionView(RemoveAnyCoinView):
             return
 
         self.stop()
-        view = ConfirmAnyCoinView(self.original, self.target, coin)
+        view = ConfirmAnyCoinView(self, coin)
         await interaction.response.edit_message(
             content=f"Remove this coin from {view.sailor}?\n{view.details}", view=view
         )
 
 
 class ConfirmAnyCoinView(RemoveAnyCoinView):
-    def __init__(
-        self, original: discord.Interaction, target: discord.Member, coin: Coins
-    ):
-        super().__init__(original, target)
+    def __init__(self, selection: CoinSelectionView, coin: Coins):
+        super().__init__(selection.original, selection.target)
+        self.coins = selection.coins
+        self.page = selection.page
         self.coin_id = coin.coin_id
         self.audit_args = json.dumps(
             {
-                "target_id": target.id,
+                "target_id": self.target.id,
                 "coin_id": coin.coin_id,
                 "old_name": coin.old_name,
                 "coin_type": coin.coin_type,
                 "coin_time": coin.coin_time.isoformat() if coin.coin_time else None,
             }
         )
-        self.sailor = discord.utils.escape_markdown(target.display_name)
+        self.sailor = discord.utils.escape_markdown(self.target.display_name)
         self.details = (
             f"{discord.utils.escape_markdown(coin.old_name or 'Unknown issuer')} · "
             f"{discord.utils.escape_markdown(coin.coin_type or 'Unknown type')} · "
@@ -226,6 +232,14 @@ class ConfirmAnyCoinView(RemoveAnyCoinView):
                 content="Could not confirm removal. Please check the sailor's coins.",
                 view=None,
             )
+
+    @discord.ui.button(label="Back", style=discord.ButtonStyle.secondary)
+    async def back_button(
+        self, interaction: discord.Interaction, button: discord.ui.Button
+    ):
+        self.stop()
+        view = CoinSelectionView(self.original, self.target, self.coins, self.page)
+        await interaction.response.edit_message(content=view.prompt, view=view)
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel_button(
@@ -307,8 +321,8 @@ class RemoveCoin(commands.Cog):
             )
             return
 
-        name = discord.utils.escape_markdown(target.display_name)
         if not coins:
+            name = discord.utils.escape_markdown(target.display_name)
             log.info(
                 "No coins for sailor %s requested by %s", target.id, interaction.user.id
             )
@@ -318,10 +332,8 @@ class RemoveCoin(commands.Cog):
             return
 
         coins.sort(key=lambda coin: coin.coin_id, reverse=True)
-        await interaction.edit_original_response(
-            content=f"Choose a coin to remove from {name}.",
-            view=CoinSelectionView(interaction, target, coins),
-        )
+        view = CoinSelectionView(interaction, target, coins)
+        await interaction.edit_original_response(content=view.prompt, view=view)
 
 
 async def setup(bot: commands.Bot):

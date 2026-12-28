@@ -193,6 +193,44 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
             self.audit.log_interaction.call_args.kwargs["event_type"], "SUCCESS"
         )
 
+    async def test_back_restores_page_and_allows_a_different_selection(self):
+        for i in range(1, 28):
+            self.add(i)
+        view = await self.start()
+        await view.next_page.callback(interaction())
+        prompt, _ = await self.choose(view, 2)
+        event = interaction()
+        await prompt.back_button.callback(event)
+        self.assertFalse(await prompt.interaction_check(interaction()))
+        self.assertEqual(self.remaining(), set(range(1, 28)))
+        self.audit.log_interaction.assert_not_called()
+
+        edit = event.response.edit_message.await_args.kwargs
+        self.assertEqual(edit["content"], "Choose a coin to remove from Sailor.")
+        restored = edit["view"]
+        self.assertEqual([o.value for o in restored.select_coin.options], ["2", "1"])
+        self.assertTrue(restored.next_page.disabled)
+        self.assertFalse(restored.previous_page.disabled)
+        new_prompt, _ = await self.choose(restored, 1)
+        await new_prompt.confirm_button.callback(interaction())
+        self.assertEqual(self.remaining(), set(range(2, 28)))
+        self.audit.log_interaction.assert_called_once()
+
+    async def test_back_preserves_owner_and_timeout_on_single_page(self):
+        self.add(1)
+        prompt, _ = await self.choose(await self.start(), 1)
+        event = interaction()
+        await prompt.back_button.callback(event)
+        restored = event.response.edit_message.await_args.kwargs["view"]
+        self.assertEqual(len(restored.children), 1)
+        self.assertFalse(await restored.interaction_check(interaction(50)))
+        self.assertTrue(await restored.interaction_check(interaction()))
+        self.assertEqual(restored.timeout, 60)
+        await restored.on_timeout()
+        self.assertTrue(restored.is_finished())
+        self.assertEqual(self.remaining(), {1})
+        self.audit.log_interaction.assert_not_called()
+
     async def test_pagination(self):
         for i in range(1, 27):
             self.add(i)
