@@ -107,7 +107,9 @@ class CoinSelectionView(RemoveAnyCoinView):
             for coin in self.coins[start : start + self.PAGE_SIZE]
         }
         self.select_coin.placeholder = (
-            f"Select a coin (page {self.page + 1}/{self.pages})"
+            "Select a coin"
+            if self.pages == 1
+            else f"Select a coin (page {self.page + 1}/{self.pages})"
         )
         self.select_coin.options = [
             discord.SelectOption(

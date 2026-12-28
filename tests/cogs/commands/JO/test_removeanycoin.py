@@ -126,6 +126,7 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
         self.add(7, moderator=self.original.user.id, name="Legacy Admiral")
         view = await self.start()
         self.assertEqual(len(view.children), 1)
+        self.assertEqual(view.select_coin.placeholder, "Select a coin")
         (option,) = view.select_coin.options
         self.assertEqual(option.label, "Legacy Admiral")
         self.assertEqual(option.value, "7")
@@ -241,7 +242,9 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
         view = await self.start()
         self.assertEqual(len(view.select_coin.options), 25)
         self.assertTrue(view.previous_page.disabled)
+        self.assertEqual(view.select_coin.placeholder, "Select a coin (page 1/2)")
         await view.next_page.callback(interaction())
+        self.assertEqual(view.select_coin.placeholder, "Select a coin (page 2/2)")
         self.assertEqual([o.value for o in view.select_coin.options], ["1"])
         self.assertTrue(view.next_page.disabled)
         await view.previous_page.callback(interaction())
