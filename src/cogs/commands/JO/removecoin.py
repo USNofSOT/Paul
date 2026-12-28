@@ -113,7 +113,7 @@ class CoinSelectionView(RemoveAnyCoinView):
             discord.SelectOption(
                 label=(coin.old_name or "Unknown issuer")[:100],
                 description=(
-                    f"{_coin_date(coin)} · #{key} · {coin.coin_type or 'Unknown type'}"
+                    f"{_coin_date(coin)} · {coin.coin_type or 'Unknown type'}"
                 )[:100],
                 value=key,
             )
@@ -176,7 +176,7 @@ class ConfirmAnyCoinView(RemoveAnyCoinView):
         self.details = (
             f"{discord.utils.escape_markdown(coin.old_name or 'Unknown issuer')} · "
             f"{discord.utils.escape_markdown(coin.coin_type or 'Unknown type')} · "
-            f"{_coin_date(coin)} · #{coin.coin_id}"
+            f"{_coin_date(coin)}"
         )
 
     def _audit_removal(self, user_id: int, removed: bool, details: str):

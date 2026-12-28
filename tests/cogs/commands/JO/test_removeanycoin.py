@@ -154,14 +154,18 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
         self.original.guild.get_member.assert_not_called()
         options = view.select_coin.options
         self.assertEqual([o.value for o in options], ["2", "1"])
-        self.assertNotEqual(options[0].description, options[1].description)
+        for option in options:
+            self.assertEqual(option.label, "Former Captain")
+            self.assertEqual(option.description, "2024-05-06 · Regular Challenge Coin")
         prompt, text = await self.choose(view, 1)
         self.assertIn("Former Captain", text)
+        self.assertNotIn("#1", text)
         event = interaction()
         await prompt.confirm_button.callback(event)
         self.assertIn(
             "Removed", event.edit_original_response.await_args.kwargs["content"]
         )
+        self.assertNotIn("#1", event.edit_original_response.await_args.kwargs["content"])
         self.assertEqual(self.remaining(), {2, 3})
         self.assertFalse(await prompt.interaction_check(interaction()))
         self.audit.log_interaction.assert_called_once()
