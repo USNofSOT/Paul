@@ -65,10 +65,10 @@ class RemoveCoin(commands.Cog):
 
         try:
             found_coin = (
-                coin_repo.find_coin_by_target_and_moderator_and_type
+                coin_repo.find_coin_by_target_and_issuer_and_type
                     (
                         target_id=target.id,
-                        moderator_id=interaction.user.id,
+                        issuer_id=interaction.user.id,
                         coin_type=coin_type
                     )
             )
@@ -113,10 +113,10 @@ class RemoveCoin(commands.Cog):
 
         try:
             found_coin = (
-                coin_repo.find_coin_by_target_and_moderator_and_type
+                coin_repo.find_coin_by_target_and_issuer_and_type
                     (
                         target_id=target.id,
-                        moderator_id=issuer.id,
+                        issuer_id=issuer.id,
                         coin_type=coin_type
                     )
             )

@@ -3,6 +3,7 @@ from datetime import datetime
 
 from data.repository.common.base_repository import BaseRepository
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 
 from src.data.models import Coins
 
@@ -19,37 +20,35 @@ class CoinRepository(BaseRepository):
         coin_type: str,
         moderator_id: int,
         old_name: str,
-        coin_time: datetime = None,
-    ) -> Coins:
-        """
-        Save a coin transaction to the database.
-
-        Args:
-            target_id (int): The Discord ID of the user.
-            coin_type (str): The type of coin transaction.
-            moderator_id (int): The Discord ID of the moderator.
-            old_name (str): The old name of the user.
-            coin_time (datetime): The time of the transaction.
-        Returns:
-            Coins: The Coins object
-        """
-        coin_time = coin_time or datetime.now()
-
+        *,
+        issuer_id: int,
+        coin_time: datetime | None = None,
+    ) -> Coins | None:
+        """Return the new award, or None if this issuer already gave it."""
+        coin = Coins(
+            target_id=target_id,
+            coin_type=coin_type,
+            moderator_id=moderator_id,
+            issuer_id=issuer_id,
+            old_name=old_name,
+            coin_time=coin_time or datetime.now(),
+        )
         try:
-            coin = Coins(
-                target_id=target_id,
-                coin_type=coin_type,
-                moderator_id=moderator_id,
-                old_name=old_name,
-                coin_time=coin_time,
-            )
             self.session.add(coin)
             self.session.commit()
             return coin
-        except Exception as e:
-            log.error("Error adding coin: %s", e)
+        except IntegrityError:
             self.session.rollback()
-            raise e
+            # The unique index also handles simultaneous awards. Don't mask
+            # other integrity errors such as a missing recipient.
+            if self.find_coin_by_target_and_issuer_and_type(
+                target_id, issuer_id, coin_type
+            ):
+                return None
+            raise
+        except Exception:
+            self.session.rollback()
+            raise
 
     def remove_coin(self, coin: Coins) -> None:
         """
@@ -69,32 +68,14 @@ class CoinRepository(BaseRepository):
             self.session.rollback()
             raise e
 
-    def find_coin_by_target_and_moderator_and_type(
-        self, target_id: int, moderator_id: int, coin_type: str
-    ) -> Coins or None:
-        """
-        Find a coin transaction by target and moderator IDs.
-
-        Args:
-            target_id (int): The Discord ID of the user.
-            moderator_id (int): The Discord ID of the moderator.
-            coin_type (str): The type of coin.
-        Returns:
-            Coins: The Coins object
-        """
-
-        try:
-            coin = (
-                self.session.query(Coins)
-                .filter_by(
-                    target_id=target_id, moderator_id=moderator_id, coin_type=coin_type
-                )
-                .first()
-            )
-            return coin
-        except Exception as e:
-            log.error("Error finding coin: %s", e)
-            raise e
+    def find_coin_by_target_and_issuer_and_type(
+        self, target_id: int, issuer_id: int, coin_type: str
+    ) -> Coins | None:
+        return (
+            self.session.query(Coins)
+            .filter_by(target_id=target_id, issuer_id=issuer_id, coin_type=coin_type)
+            .first()
+        )
 
     def find_coin_by_target_and_OldName_and_type(  # noqa
         self, target_id: int, old_name: str, coin_type: str

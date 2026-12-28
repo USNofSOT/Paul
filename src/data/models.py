@@ -8,6 +8,7 @@ from sqlalchemy import (
     Column,
     ColumnElement,
     ForeignKey,
+    Index,
     Integer,
     UniqueConstraint,
 )
@@ -79,6 +80,17 @@ Base = declarative_base()
 
 class Coins(Base):
     __tablename__ = "coins"
+    __table_args__ = (
+        Index(
+            "uq_coins_target_issuer_type",
+            "target_id", "issuer_id", "coin_type",
+            unique=True,
+            mysql_length={"coin_type": 64},
+        ),
+    )
+
+    # Legacy awards may have only the entering moderator and a display name.
+    issuer_id = Column(BIGINT, nullable=True)
 
     coin_id = Column(Integer, primary_key=True, nullable=False, autoincrement=True)
     target_id = mapped_column(ForeignKey("sailor.discord_id"))

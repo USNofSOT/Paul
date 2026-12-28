@@ -5,7 +5,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from src.data.repository.coin_repository import CoinRepository
-from src.security import require_any_role, audit_interaction, Role
+from src.security import Role, audit_interaction, require_any_role
 
 log = getLogger(__name__)
 
@@ -13,7 +13,6 @@ log = getLogger(__name__)
 class AddCoin(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
-
 
     @app_commands.command(name="addcoin", description="Add coins to a user")
     @app_commands.describe(target="Select the user you want to add coins to")
@@ -30,30 +29,36 @@ class AddCoin(commands.Cog):
         else:
             coin_type = "Regular Challenge Coin"
 
+        await award_coin(interaction, target, interaction.user, coin_type)
 
-        coin_repo = CoinRepository()
-        try:
-            found_coin = coin_repo.find_coin_by_target_and_moderator_and_type(
-                target_id=target.id,
-                moderator_id=interaction.user.id,
-                coin_type=coin_type,
-            )
-            if found_coin:
-                log.info(f"Attempted to add existing {coin_type} to {target.display_name or target.name} from {interaction.user.display_name or interaction.user.name}")
-                await interaction.response.send_message(f"{target.display_name or target.name} already has a {coin_type} from {interaction.user.display_name or interaction.user.name}", ephemeral=True)
-                return
-            coin_repo.save_coin(
+
+async def award_coin(
+    interaction: discord.Interaction,
+    target: discord.Member,
+    issuer: discord.Member,
+    coin_type: str,
+) -> None:
+    try:
+        with CoinRepository() as repo:
+            coin = repo.save_coin(
                 target_id=target.id,
                 coin_type=coin_type,
                 moderator_id=interaction.user.id,
-                old_name=interaction.user.display_name.split()[-1],
+                issuer_id=issuer.id,
+                old_name=issuer.display_name.split()[-1],
             )
-            await interaction.response.send_message(f"Added {coin_type} to {target.display_name or target.name}", ephemeral=True)
-        except Exception as e:
-            await interaction.response.send_message("An error occurred while adding the coin. Please try again later.", ephemeral=True)
-            log.error(f"Failed to save coin transaction: {e}")
-        finally:
-            coin_repo.close_session()
+    except Exception:
+        log.exception("Failed to save coin transaction")
+        message = "An error occurred while adding the coin. Please try again later."
+    else:
+        if coin is None:
+            message = (
+                f"{target.display_name} already has a {coin_type} "
+                f"from {issuer.display_name}"
+            )
+        else:
+            message = f"Added {coin_type} to {target.display_name}"
+    await interaction.response.send_message(message, ephemeral=True)
 
 
 async def setup(bot: commands.Bot):
