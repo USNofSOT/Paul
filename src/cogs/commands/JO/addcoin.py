@@ -30,25 +30,24 @@ class AddCoin(commands.Cog):
         else:
             coin_type = "Regular Challenge Coin"
 
-        # Extract display name (last word as in original logic)
-        display_name = interaction.user.display_name.split()[-1]
 
-        # Save the coin transaction using the repository
         coin_repo = CoinRepository()
         try:
-            found_coin = (
-                coin_repo.find_coin_by_target_and_OldName_and_type
-                    (
-                        target_id=target.id,
-                        old_name=display_name,
-                        coin_type=coin_type
-                    )
+            found_coin = coin_repo.find_coin_by_target_and_moderator_and_type(
+                target_id=target.id,
+                moderator_id=interaction.user.id,
+                coin_type=coin_type,
             )
             if found_coin:
                 log.info(f"Attempted to add existing {coin_type} to {target.display_name or target.name} from {interaction.user.display_name or interaction.user.name}")
                 await interaction.response.send_message(f"{target.display_name or target.name} already has a {coin_type} from {interaction.user.display_name or interaction.user.name}", ephemeral=True)
                 return
-            coin_repo.save_coin(target_id=target.id, coin_type=coin_type, moderator_id=interaction.user.id, old_name=display_name)
+            coin_repo.save_coin(
+                target_id=target.id,
+                coin_type=coin_type,
+                moderator_id=interaction.user.id,
+                old_name=interaction.user.display_name.split()[-1],
+            )
             await interaction.response.send_message(f"Added {coin_type} to {target.display_name or target.name}", ephemeral=True)
         except Exception as e:
             await interaction.response.send_message("An error occurred while adding the coin. Please try again later.", ephemeral=True)
