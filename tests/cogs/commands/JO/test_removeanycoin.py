@@ -1,3 +1,4 @@
+import json
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
@@ -43,7 +44,7 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
             )
         )
         self.audit = self.enterContext(
-            patch("src.security.decorators.SecurityInteractionRepository")
+            patch("src.cogs.commands.JO.removecoin.SecurityInteractionRepository")
         ).return_value.__enter__.return_value
         self.target = SimpleNamespace(id=20, display_name="Sailor")
         self.original = interaction()
@@ -67,11 +68,14 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
             return {coin.coin_id for coin in session.query(Coins).all()}
 
     async def start(self):
+        self.original.response.defer.reset_mock()
+        self.original.edit_original_response.reset_mock()
         await RemoveCoin.removeanycoin.callback(
             RemoveCoin(None), self.original, self.target
         )
-        call = self.original.response.send_message.await_args
-        self.assertTrue(call.kwargs["ephemeral"])
+        self.original.response.defer.assert_awaited_once_with(ephemeral=True)
+        self.original.edit_original_response.assert_awaited_once()
+        call = self.original.edit_original_response.await_args
         return call.kwargs.get("view")
 
     async def choose(self, view, coin_id):
@@ -98,8 +102,25 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.start())
         self.assertIn(
             "doesn't have any coins",
-            self.original.response.send_message.await_args.args[0],
+            self.original.edit_original_response.await_args.kwargs["content"],
         )
+
+    async def test_defers_before_lookup_and_replaces_loading_message_on_error(self):
+        def fail_lookup(**kwargs):
+            self.original.response.defer.assert_awaited_once_with(ephemeral=True)
+            raise RuntimeError("Database unavailable")
+
+        with (
+            patch(
+                "src.cogs.commands.JO.removecoin.CoinRepository.find",
+                side_effect=fail_lookup,
+            ),
+            self.assertLogs(level="ERROR") as logs,
+        ):
+            self.assertIsNone(await self.start())
+        self.assertIn("Database unavailable", logs.output[0])
+        content = self.original.edit_original_response.await_args.kwargs["content"]
+        self.assertIn("Could not load", content)
 
     async def test_legacy_name_and_cancel(self):
         self.add(7, moderator=self.original.user.id, name="Legacy Admiral")
@@ -123,6 +144,7 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(event.response.edit_message.await_args.kwargs["view"])
         self.assertFalse(await prompt.interaction_check(interaction()))
         self.assertEqual(self.remaining(), {7})
+        self.audit.log_interaction.assert_not_called()
 
     async def test_former_member_duplicate_only_selected_removed(self):
         self.add(1, moderator=999)
@@ -143,6 +165,33 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.remaining(), {2, 3})
         self.assertFalse(await prompt.interaction_check(interaction()))
         self.audit.log_interaction.assert_called_once()
+        record = self.audit.log_interaction.call_args.kwargs
+        self.assertEqual(record["discord_id"], event.user.id)
+        self.assertEqual(record["command_name"], "removeanycoin")
+        self.assertEqual(record["event_type"], "SUCCESS")
+        self.assertEqual(
+            json.loads(record["args"]),
+            {
+                "target_id": self.target.id,
+                "coin_id": 1,
+                "old_name": "Former Captain",
+                "coin_type": "Regular Challenge Coin",
+                "coin_time": "2024-05-06T00:00:00",
+            },
+        )
+
+    async def test_discord_edit_failure_does_not_change_removal_audit(self):
+        self.add(1)
+        prompt, _ = await self.choose(await self.start(), 1)
+        event = interaction()
+        event.edit_original_response.side_effect = RuntimeError("Discord unavailable")
+        with self.assertRaisesRegex(RuntimeError, "Discord unavailable"):
+            await prompt.confirm_button.callback(event)
+        self.assertEqual(self.remaining(), set())
+        self.audit.log_interaction.assert_called_once()
+        self.assertEqual(
+            self.audit.log_interaction.call_args.kwargs["event_type"], "SUCCESS"
+        )
 
     async def test_pagination(self):
         for i in range(1, 27):
@@ -172,9 +221,12 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
         expired.is_expired.return_value = True
         self.assertFalse(await prompt.interaction_check(expired))
         await prompt.on_timeout()
-        self.original.edit_original_response.assert_awaited_once()
+        self.original.edit_original_response.assert_awaited_with(
+            content="Coin removal expired. Run /removeanycoin again.", view=None
+        )
         self.assertFalse(await prompt.interaction_check(interaction()))
         self.assertEqual(self.remaining(), {1})
+        self.audit.log_interaction.assert_not_called()
 
     async def test_commit_failure_rolls_back_and_reports_failure(self):
         self.add(1)
@@ -192,6 +244,10 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
             except RuntimeError as error:
                 await prompt.on_error(event, error, prompt.confirm_button)
         self.assertEqual(self.remaining(), {1})
+        self.audit.log_interaction.assert_called_once()
+        self.assertIn(
+            "Database error", self.audit.log_interaction.call_args.kwargs["details"]
+        )
         self.assertEqual(
             self.audit.log_interaction.call_args.kwargs["event_type"], "FAILURE"
         )
@@ -201,6 +257,7 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
     async def test_deleted_or_reassigned_before_confirmation(self):
         for reassigned in (True, False):
             with self.subTest(reassigned=reassigned):
+                self.audit.reset_mock()
                 self.add(1)
                 prompt, _ = await self.choose(await self.start(), 1)
                 with self.sessions.begin() as session:
@@ -213,6 +270,13 @@ class TestRemoveAnyCoin(unittest.IsolatedAsyncioTestCase):
                 await prompt.confirm_button.callback(event)
                 content = event.edit_original_response.await_args.kwargs["content"]
                 self.assertIn("Nothing was removed", content)
+                self.audit.log_interaction.assert_called_once()
+                record = self.audit.log_interaction.call_args.kwargs
+                self.assertEqual(record["event_type"], "FAILURE")
+                self.assertIn("missing or no longer held", record["details"])
+                self.assertEqual(
+                    json.loads(record["args"])["target_id"], self.target.id
+                )
                 self.assertEqual(self.remaining(), {1} if reassigned else set())
                 with self.sessions.begin() as session:
                     session.query(Coins).delete()

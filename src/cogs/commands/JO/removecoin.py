@@ -1,3 +1,4 @@
+import json
 from logging import getLogger
 
 import discord
@@ -7,6 +8,7 @@ from discord.ext import commands
 from src.data.repository.coin_repository import CoinRepository
 from src.data.repository.coin_repository import Coins
 from src.security import require_any_role, audit_interaction, Role
+from src.security.repository import SecurityInteractionRepository
 
 log = getLogger(__name__)
 
@@ -155,6 +157,15 @@ class ConfirmAnyCoinView(RemoveAnyCoinView):
     ):
         super().__init__(original, target)
         self.coin_id = coin.coin_id
+        self.audit_args = json.dumps(
+            {
+                "target_id": target.id,
+                "coin_id": coin.coin_id,
+                "old_name": coin.old_name,
+                "coin_type": coin.coin_type,
+                "coin_time": coin.coin_time.isoformat() if coin.coin_time else None,
+            }
+        )
         self.sailor = discord.utils.escape_markdown(target.display_name)
         self.details = (
             f"{discord.utils.escape_markdown(coin.old_name or 'Unknown issuer')} · "
@@ -162,16 +173,43 @@ class ConfirmAnyCoinView(RemoveAnyCoinView):
             f"{_coin_date(coin)} · #{coin.coin_id}"
         )
 
+    def _audit_removal(self, user_id: int, removed: bool, details: str):
+        try:
+            with SecurityInteractionRepository() as audit:
+                audit.log_interaction(
+                    discord_id=user_id,
+                    command_name="removeanycoin",
+                    event_type="SUCCESS" if removed else "FAILURE",
+                    details=details,
+                    args=self.audit_args,
+                )
+        except Exception:
+            log.exception(
+                "Could not audit removal of coin %s by %s", self.coin_id, user_id
+            )
+
     @discord.ui.button(label="Confirm", style=discord.ButtonStyle.danger)
-    @audit_interaction
     async def confirm_button(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ):
         # Claim the prompt before yielding so queued clicks cannot submit it twice.
         self.stop()
         await interaction.response.defer()
-        with CoinRepository() as repo:
-            removed = repo.remove_coin_by_id(self.coin_id, self.target.id)
+        try:
+            with CoinRepository() as repo:
+                removed = repo.remove_coin_by_id(self.coin_id, self.target.id)
+        except Exception:
+            self._audit_removal(
+                interaction.user.id, False, "Database error during removal"
+            )
+            raise
+
+        # Record the database outcome before attempting to update Discord.
+        self._audit_removal(
+            interaction.user.id,
+            removed,
+            "Coin removed" if removed else "Coin missing or no longer held by target",
+        )
         if removed:
             content = f"Removed the coin from {self.sailor}.\n{self.details}"
         else:
@@ -258,14 +296,14 @@ class RemoveCoin(commands.Cog):
     async def removeanycoin(
         self, interaction: discord.Interaction, target: discord.Member
     ):
+        await interaction.response.defer(ephemeral=True)
         try:
             with CoinRepository() as repo:
                 coins = repo.find(filters={"target_id": target.id})
         except Exception:
             log.exception("Failed to retrieve coins for sailor %s", target.id)
-            await interaction.response.send_message(
-                "Could not load this sailor's coins. Please try again later.",
-                ephemeral=True,
+            await interaction.edit_original_response(
+                content="Could not load this sailor's coins. Please try again later."
             )
             return
 
@@ -274,16 +312,15 @@ class RemoveCoin(commands.Cog):
             log.info(
                 "No coins for sailor %s requested by %s", target.id, interaction.user.id
             )
-            await interaction.response.send_message(
-                f"{name} doesn't have any coins yet.", ephemeral=True
+            await interaction.edit_original_response(
+                content=f"{name} doesn't have any coins yet."
             )
             return
 
         coins.sort(key=lambda coin: coin.coin_id, reverse=True)
-        await interaction.response.send_message(
-            f"Choose a coin to remove from {name}.",
+        await interaction.edit_original_response(
+            content=f"Choose a coin to remove from {name}.",
             view=CoinSelectionView(interaction, target, coins),
-            ephemeral=True,
         )
 
 
