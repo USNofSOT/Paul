@@ -22,9 +22,34 @@ class CoinRepository(BaseRepository):
         old_name: str,
         *,
         issuer_id: int,
+        confirmed: bool = False,
         coin_time: datetime | None = None,
     ) -> Coins | None:
-        """Return the new award, or None if this issuer already gave it."""
+        """Return the existing coin that stopped issuance, or None on success."""
+        awards = self.session.query(Coins).filter_by(
+            target_id=target_id, issuer_id=issuer_id, coin_type=coin_type
+        )
+        existing = awards.order_by(Coins.coin_id.desc()).with_for_update().all()
+        for award in existing:
+            if award.old_name and award.old_name.casefold() == old_name.casefold():
+                return award
+        if not confirmed:
+            if existing:
+                return existing[0]
+            # A historical moderator may have entered someone else's coin.
+            # Ask before issuing, without granting ownership of the old award.
+            legacy = (
+                self.session.query(Coins)
+                .filter_by(
+                    target_id=target_id, coin_type=coin_type,
+                    issuer_id=None, moderator_id=issuer_id,
+                )
+                .order_by(Coins.coin_id.desc())
+                .first()
+            )
+            if legacy:
+                return legacy
+
         coin = Coins(
             target_id=target_id,
             coin_type=coin_type,
@@ -36,15 +61,13 @@ class CoinRepository(BaseRepository):
         try:
             self.session.add(coin)
             self.session.commit()
-            return coin
+            return None
         except IntegrityError:
             self.session.rollback()
-            # The unique index also handles simultaneous awards. Don't mask
-            # other integrity errors such as a missing recipient.
-            if self.find_coin_by_target_and_issuer_and_type(
-                target_id, issuer_id, coin_type
-            ):
-                return None
+            # Another prompt may have committed this name concurrently.
+            duplicate = awards.filter_by(old_name=old_name).first()
+            if duplicate:
+                return duplicate
             raise
         except Exception:
             self.session.rollback()
@@ -82,40 +105,6 @@ class CoinRepository(BaseRepository):
             self.session.rollback()
             log.exception("Failed to remove coin %s from sailor %s", coin_id, target_id)
             raise
-
-    def find_coin_by_target_and_issuer_and_type(
-        self, target_id: int, issuer_id: int, coin_type: str
-    ) -> Coins | None:
-        return (
-            self.session.query(Coins)
-            .filter_by(target_id=target_id, issuer_id=issuer_id, coin_type=coin_type)
-            .first()
-        )
-
-    def find_coin_by_target_and_OldName_and_type(  # noqa
-        self, target_id: int, old_name: str, coin_type: str
-    ) -> Coins or None:
-        """
-        Find a coin transaction by target and moderator IDs.
-
-        Args:
-            target_id (int): The Discord ID of the user.
-            old_name (str): The old name of the user.
-            coin_type (str): The type of coin.
-        Returns:
-            Coins: The Coins object
-        """
-
-        try:
-            coin = (
-                self.session.query(Coins)
-                .filter_by(target_id=target_id, old_name=old_name, coin_type=coin_type)
-                .first()
-            )
-            return coin
-        except Exception as e:
-            log.error("Error finding coin: %s", e)
-            raise e
 
     def get_coins_by_target(self, target_id: int):
         """

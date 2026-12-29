@@ -82,10 +82,10 @@ class Coins(Base):
     __tablename__ = "coins"
     __table_args__ = (
         Index(
-            "uq_coins_target_issuer_type",
-            "target_id", "issuer_id", "coin_type",
+            "uq_coins_target_issuer_type_name",
+            "target_id", "issuer_id", "coin_type", "old_name",
             unique=True,
-            mysql_length={"coin_type": 64},
+            mysql_length={"coin_type": 64, "old_name": 64},
         ),
     )
 

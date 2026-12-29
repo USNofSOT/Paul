@@ -73,7 +73,7 @@ class RemoveAnyCoinView(discord.ui.View):
         self.stop()
         try:
             await self.original.edit_original_response(
-                content="Coin removal expired. Run /removeanycoin again.", view=None
+                content=f"Coin removal expired. Run /{self.original.command.name} again.", view=None
             )
         except discord.HTTPException:
             log.info("Could not update expired coin removal for %s", self.target.id)
@@ -186,7 +186,7 @@ class ConfirmAnyCoinView(RemoveAnyCoinView):
             with SecurityInteractionRepository() as audit:
                 audit.log_interaction(
                     discord_id=user_id,
-                    command_name="removeanycoin",
+                    command_name=self.original.command.name,
                     event_type="SUCCESS" if removed else "FAILURE",
                     details=details,
                     args=self.audit_args,
@@ -274,15 +274,11 @@ class RemoveCoin(commands.Cog):
         coin_repo = CoinRepository()
 
         try:
-            found_coin = (
-                coin_repo.find_coin_by_target_and_issuer_and_type
-                    (
-                        target_id=target.id,
-                        issuer_id=interaction.user.id,
-                        coin_type=coin_type
-                    )
-            )
-            if not found_coin:
+            filters = {"target_id": target.id, "issuer_id": interaction.user.id}
+            if coin_type:
+                filters["coin_type"] = coin_type
+            coins = coin_repo.find(filters=filters)
+            if not coins:
                 log.info(
                     f"Attempted to remove non-existent coin from {target.display_name or target.name} by {interaction.user.display_name or interaction.user.name}"
                 )
@@ -291,11 +287,22 @@ class RemoveCoin(commands.Cog):
                     ephemeral=True)
                 return
 
-            view = ConfirmationViewRemCoin(issuer=interaction.user, target=target, coin_type=coin_type,
-                                           found_coin=found_coin)
+            if len(coins) > 1:
+                coins.sort(key=lambda coin: coin.coin_id, reverse=True)
+                view = CoinSelectionView(interaction, target, coins)
+                await interaction.response.send_message(
+                    view.prompt, view=view, ephemeral=True
+                )
+                return
+
+            coin = coins[0]
+            view = ConfirmationViewRemCoin(interaction.user, target, coin.coin_type, coin)
             await interaction.response.send_message(
-                f"Are you sure you want to remove {coin_type} from {target.display_name or target.name}?", view=view,
-                ephemeral=True)
+                f"Remove {coin.coin_type} issued under "
+                f"{discord.utils.escape_markdown(coin.old_name)} from {target.display_name}?",
+                view=view,
+                ephemeral=True,
+            )
 
         except Exception as e:
             await interaction.response.send_message("An error occurred while removing the coin. Please try again later.", ephemeral=True)
